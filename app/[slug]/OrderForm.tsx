@@ -375,7 +375,7 @@ export default function OrderForm({
       className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm"
     >
       <h2 className="text-lg font-extrabold">📝 املأ معلومات التوصيل</h2>
-      <p className="mb-4 text-sm text-gray-500">الدفع نقدًا عند استلام طلبك</p>
+      <p className="mb-4 text-sm text-gray-600">للطلب، املأ المعلومات وسنتصل بك لتأكيد طلبك خلال 24 ساعة</p>
 
       <label className="mb-3 block">
         <span className="mb-1 block text-sm font-bold">الاسم الكامل *</span>
