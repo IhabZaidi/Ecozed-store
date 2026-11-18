@@ -198,6 +198,25 @@ export default async function NewProduct() {
             <input type="checkbox" name="showWhatsApp" defaultChecked className="h-5 w-5 accent-black" />
             <span>💬 زر واتساب للتواصل السريع</span>
           </label>
+
+          <label className="flex items-center gap-2 py-1">
+            <input type="checkbox" name="showOnHome" className="h-5 w-5 accent-black" />
+            <span className="font-medium">إظهار في الصفحة الرئيسية</span>
+          </label>
+
+          <label className="flex items-center gap-2 py-1 rounded-xl border border-red-200 bg-red-50 px-3 py-2 font-medium text-red-800">
+            <input type="checkbox" name="fragile" className="h-5 w-5 accent-red-600" />
+            <span>⚠️ منتج سهل للكسر (Fragile)</span>
+          </label>
+
+          <label className="block space-y-1.5">
+            <span className="text-sm font-medium text-gray-700">التصنيف (اختياري)</span>
+            <input
+              name="category"
+              placeholder="مثال: إلكترونيات، ملابس، منزل"
+              className="w-full rounded-xl border border-gray-200 px-4 py-3 focus:border-black focus:outline-none"
+            />
+          </label>
         </fieldset>
 
         <button className="w-full rounded-2xl bg-black px-6 py-3.5 font-bold text-white hover:bg-gray-900 transition">

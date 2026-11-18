@@ -53,6 +53,12 @@ export const products = pgTable("products", {
   showTopBar: boolean("show_top_bar").default(true),
   // WhatsApp quick contact button — fixed number/text, per-product toggle.
   showWhatsApp: boolean("show_whatsapp").default(true),
+  // Show on home screen (opt-in)
+  showOnHome: boolean("show_on_home").default(false),
+  // Optional category for home screen filtering
+  category: text("category"),
+  // Fragile product flag - for export (OUI in FRAGILE column)
+  fragile: boolean("fragile").default(false),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });

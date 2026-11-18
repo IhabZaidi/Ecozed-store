@@ -8,7 +8,7 @@ type Row = { qty: string; price: string; label: string; perPiece: boolean };
 function toRows(offers: ProductOffer[] | null | undefined): Row[] {
   if (!offers || offers.length === 0) return [{ qty: "1", price: "", label: "", perPiece: false }];
   return offers
-    .slice(0, 5)
+    .slice(0, 10)
     .map((o) => ({ qty: String(o.qty), price: String(o.price), label: o.label ?? "", perPiece: o.perPiece ?? false }));
 }
 
@@ -73,7 +73,7 @@ export function PricingFields({
 
       {mode === "offers" && (
         <fieldset className="rounded-2xl border border-gray-200 bg-white p-4 space-y-3">
-          <legend className="text-sm font-bold text-gray-900">الباقات (حتى 5)</legend>
+          <legend className="text-sm font-bold text-gray-900">الباقات (حتى 10)</legend>
 
           <input type="hidden" name="offersJson" value={offersJson} />
 
@@ -155,7 +155,7 @@ export function PricingFields({
             ))}
           </div>
 
-          {rows.length < 5 && (
+          {rows.length < 10 && (
             <button
               type="button"
               onClick={() => setRows((prev) => [...prev, { qty: "", price: "", label: "", perPiece: false }])}

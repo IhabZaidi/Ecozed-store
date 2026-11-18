@@ -203,6 +203,9 @@ export async function saveProduct(formData: FormData) {
     active: formData.get("active") === "on",
     showTopBar: formData.get("showTopBar") === "on",
     showWhatsApp: formData.get("showWhatsApp") === "on",
+    showOnHome: formData.get("showOnHome") === "on",
+    fragile: formData.get("fragile") === "on",
+    category: String(formData.get("category") || "").trim() || null,
     updatedAt: new Date(),
   };
   if (!values.price || values.price < 100)
@@ -229,7 +232,7 @@ export async function setOrderStatus(formData: FormData) {
   const id = Number(formData.get("id") || 0);
   const status = String(formData.get("status") || "new");
   if (id) await db.update(orders).set({ status }).where(eq(orders.id, id));
-  redirect("/admin");
+  redirect("/admin/orders");
 }
 
 export async function deleteOrder(formData: FormData) {

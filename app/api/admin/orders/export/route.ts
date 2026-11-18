@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/admin-guard";
 import { db } from "@/lib/db";
-import { orders } from "@/lib/schema";
-import { desc } from "drizzle-orm";
+import { orders, products } from "@/lib/schema";
+import { desc, eq } from "drizzle-orm";
 import * as XLSX from "xlsx";
 
 export const runtime = "nodejs";
@@ -65,30 +65,38 @@ export async function GET(req: Request) {
     .from(orders)
     .orderBy(desc(orders.id));
 
+  // Fetch all products to check fragile status
+  const allProducts = await db.select().from(products);
+  const productMap = new Map(allProducts.map((p) => [p.id, p]));
+
   // Transform orders to match Excel template format (20 columns A-T)
-  const rows = allOrders.map((o) => ({
-    "reference commande": "",
-    "nom et prenom du destinataire*": o.fullName,
-    "telephone*": o.phone,
-    "telephone 2": "",
-    "code wilaya*": Number(o.wilayaCode),
-    "wilaya de livraison": "",
-    "commune de livraison*": o.commune,
-    "adresse de livraison*": o.address || "",
-    "produit*": o.productTitle,
-    "poids (kg)": "",
-    "montant du colis*": o.total,
-    "remarque": "",
-    "FRAGILE\n( si oui mettez OUI sinon laissez vide )": "",
-    "ECHANGE\n( si oui mettez OUI sinon laissez vide )": "",
-    "PICK UP\n( si oui mettez OUI sinon laissez vide )": "",
-    "RECOUVREMENT\n( si oui mettez OUI sinon laissez vide )": "",
-    "STOP DESK\n( si oui mettez OUI sinon laissez vide )":
-      o.delivery === "stopdesk" ? "OUI" : "",
-    "Lien map": "",
-    Quantity: o.qty,
-    Confirme: "",
-  }));
+  const rows = allOrders.map((o) => {
+    const product = o.productId ? productMap.get(o.productId) : null;
+    const isFragile = product?.fragile ?? false;
+    return {
+      "reference commande": "",
+      "nom et prenom du destinataire*": o.fullName,
+      "telephone*": o.phone,
+      "telephone 2": "",
+      "code wilaya*": Number(o.wilayaCode),
+      "wilaya de livraison": "",
+      "commune de livraison*": o.commune,
+      "adresse de livraison*": o.address || "",
+      "produit*": o.productTitle,
+      "poids (kg)": "",
+      "montant du colis*": o.total,
+      "remarque": "",
+      "FRAGILE\n( si oui mettez OUI sinon laissez vide )": isFragile ? "OUI" : "",
+      "ECHANGE\n( si oui mettez OUI sinon laissez vide )": "",
+      "PICK UP\n( si oui mettez OUI sinon laissez vide )": "",
+      "RECOUVREMENT\n( si oui mettez OUI sinon laissez vide )": "",
+      "STOP DESK\n( si oui mettez OUI sinon laissez vide )":
+        o.delivery === "stopdesk" ? "OUI" : "",
+      "Lien map": "",
+      Quantity: o.qty,
+      Confirme: "",
+    };
+  });
 
   // Create workbook and worksheet - explicitly pass headers to ensure they're always written
   const workbook = XLSX.utils.book_new();
