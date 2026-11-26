@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useState, FormEvent } from "react";
+import { useState, FormEvent, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import type { Product } from "@/lib/schema";
-import { deleteProduct, deleteOrder, setOrderStatus } from "@/lib/admin-actions";
+import { deleteProduct, deleteOrder, setOrderStatus, setBulkOrderStatus } from "@/lib/admin-actions";
 import { Copy, MessageSquare, MapPin, Clock, AlertCircle, Package, Truck, CheckCircle, FileText, Rocket, Gift, Circle, Sparkles, Building, Home, Plus, CheckCircle as CheckCircleIcon, Package as PackageIcon, Trash2 as Trash2Icon, Edit as EditIcon, Plus as PlusIcon, Download as DownloadIcon, Upload as UploadIcon, Settings as SettingsIcon, ArrowLeft as ArrowLeftIcon, ArrowRight as ArrowRightIcon, ChevronDown as ChevronDownIcon, ChevronUp as ChevronUpIcon, Search as SearchIcon, Filter as FilterIcon, Calendar as CalendarIcon, Phone as PhoneIcon, Mail as MailIcon, Globe as GlobeIcon, Lock as LockIcon, Unlock as UnlockIcon, Eye as EyeIcon, EyeOff as EyeOffIcon, Star as StarIcon, Heart as HeartIcon, Tag as TagIcon, Box as BoxIcon, CreditCard as CreditCardIcon, DollarSign as DollarSignIcon, Percent as PercentIcon, BarChart as BarChartIcon, ShoppingCart as ShoppingCartIcon, Bell, Menu, X as XIcon, XCircle, User as UserIcon, Users as UsersIcon } from "lucide-react";
 
 interface ProductListProps {
@@ -229,6 +229,7 @@ interface OrdersListProps {
   showFilters?: boolean;
   showExport?: boolean;
   hideStatusFilter?: boolean;
+  productCounts?: Record<string, number>;
 }
 
 function StatusBadge({ status }: { status: string | null | undefined }) {
@@ -252,11 +253,15 @@ function DeliveryBadge({ delivery }: { delivery: string | null | undefined }) {
   );
 }
 
-export function OrdersList({ orders, products = [], showFilters = true, showExport = true, hideStatusFilter = false }: OrdersListProps) {
+export function OrdersList({ orders, products = [], showFilters = true, showExport = true, hideStatusFilter = false, productCounts: passedProductCounts }: OrdersListProps) {
   const [deleteConfirm, setDeleteConfirm] = useState<{ id: number; title: string } | null>(null);
   const router = useRouter();
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [productFilter, setProductFilter] = useState<string>("all");
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const [bulkStatus, setBulkStatus] = useState<string>("new");
+  const [bulkLoading, setBulkLoading] = useState(false);
+  const selectAllCheckboxRef = useRef<HTMLInputElement>(null);
 
   const handleDeleteClick = (id: number, title: string) => {
     setDeleteConfirm({ id, title });
@@ -277,6 +282,50 @@ export function OrdersList({ orders, products = [], showFilters = true, showExpo
     setDeleteConfirm(null);
   };
 
+  // Selection handlers
+  const handleSelectAll = (checked: boolean) => {
+    if (checked) {
+      setSelectedIds(new Set(filteredOrders.map((o) => o.id)));
+    } else {
+      setSelectedIds(new Set());
+    }
+  };
+
+  const handleSelectOne = (id: number, checked: boolean) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (checked) {
+        next.add(id);
+      } else {
+        next.delete(id);
+      }
+      return next;
+    });
+  };
+
+  const handleBulkStatusChange = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (selectedIds.size === 0) return;
+    setBulkLoading(true);
+    const formData = new FormData();
+    selectedIds.forEach((id) => formData.append("ids", String(id)));
+    formData.set("status", bulkStatus);
+    try {
+      await setBulkOrderStatus(formData);
+      // If we reach here, no redirect happened (unexpected)
+      router.refresh();
+      setSelectedIds(new Set());
+    } catch (err: any) {
+      // Check if it's a Next.js redirect error - if so, let it propagate
+      if (err?.digest?.startsWith?.("NEXT_REDIRECT")) {
+        throw err;
+      }
+      console.error(err);
+    } finally {
+      setBulkLoading(false);
+    }
+  };
+
   // Filter by status first, then by product
   const statusFiltered = statusFilter === "all"
     ? orders
@@ -286,13 +335,23 @@ export function OrdersList({ orders, products = [], showFilters = true, showExpo
     ? statusFiltered
     : statusFiltered.filter((o) => o.productTitle === productFilter);
 
+  const isAllSelected = filteredOrders.length > 0 && filteredOrders.every((o) => selectedIds.has(o.id));
+  const isIndeterminate = filteredOrders.length > 0 && filteredOrders.some((o) => selectedIds.has(o.id)) && !isAllSelected;
+
+  useEffect(() => {
+    if (selectAllCheckboxRef.current) {
+      selectAllCheckboxRef.current.indeterminate = isIndeterminate;
+    }
+  }, [isIndeterminate]);
+
   const statusCounts = orders.reduce((acc, o) => {
     const key = o.status ?? "new";
     acc[key] = (acc[key] ?? 0) + 1;
     return acc;
   }, {} as Record<string, number>);
 
-  const productCounts = orders.reduce((acc, o) => {
+  // Use passed productCounts if provided, otherwise compute from orders (fallback)
+  const productCounts = passedProductCounts ?? orders.reduce((acc, o) => {
     acc[o.productTitle] = (acc[o.productTitle] ?? 0) + 1;
     return acc;
   }, {} as Record<string, number>);
@@ -315,7 +374,22 @@ export function OrdersList({ orders, products = [], showFilters = true, showExpo
       {showFilters && (
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-3">
           <div className="flex flex-col sm:flex-row sm:items-center gap-3 w-full sm:w-auto">
-            <h2 className="text-lg font-extrabold">أحدث الطلبات <span className="font-normal text-gray-500">({filteredOrders.length}/{orders.length})</span></h2>
+            <div className="flex items-center gap-3">
+              <h2 className="text-lg font-extrabold">أحدث الطلبات <span className="font-normal text-gray-500">({filteredOrders.length}/{orders.length})</span></h2>
+              {filteredOrders.length > 0 && (
+                <label className="flex items-center gap-1.5 cursor-pointer text-sm text-gray-600 hover:text-gray-900">
+                  <input
+                    type="checkbox"
+                    ref={selectAllCheckboxRef}
+                    checked={isAllSelected}
+                    onChange={(e) => handleSelectAll(e.target.checked)}
+                    className="w-4 h-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 focus:ring-2"
+                    aria-label="تحديد جميع الطلبات المعروضة"
+                  />
+                  <span className="text-xs">تحديد الكل</span>
+                </label>
+              )}
+            </div>
             {!hideStatusFilter && (
               <>
                 {/* Status filter pills */}
@@ -376,100 +450,158 @@ export function OrdersList({ orders, products = [], showFilters = true, showExpo
         </div>
       )}
 
+      {/* Bulk Action Toolbar */}
+      {selectedIds.size > 0 && (
+        <div className="mb-3 p-3 rounded-xl bg-blue-50 border border-blue-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 animate-slide-down">
+          <div className="flex items-center gap-2 text-sm font-medium text-blue-700">
+            <span>تم تحديد {selectedIds.size} طلب</span>
+          </div>
+          <form onSubmit={handleBulkStatusChange} className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto items-center">
+            <select
+              name="status"
+              value={bulkStatus}
+              onChange={(e) => setBulkStatus(e.target.value)}
+              className="flex-1 min-w-[160px] rounded-lg border border-blue-200 bg-white px-2 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
+              aria-label="تغيير الحالة للمحددين"
+            >
+              {Object.entries(STATUS_AR).map(([value, label]) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
+            </select>
+            <button
+              type="submit"
+              disabled={bulkLoading}
+              className="rounded-lg bg-blue-600 px-3 py-1.5 font-medium text-white text-sm hover:bg-blue-700 transition whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+            >
+              {bulkLoading ? (
+                <>
+                  <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none"/><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/></svg>
+                  جاري التحديث...
+                </>
+              ) : (
+                <>
+                  حفظ الكل
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedIds(new Set())}
+              className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm font-medium text-gray-600 hover:bg-gray-50 transition whitespace-nowrap"
+            >
+              إلغاء التحديد
+            </button>
+          </form>
+        </div>
+      )}
+
       {/* Orders List */}
       <div className="space-y-3">
-        {filteredOrders.map((o) => (
-          <article
-            key={o.id}
-            className="rounded-2xl border border-gray-200 bg-white shadow-sm hover:shadow-md transition overflow-hidden"
-          >
-            <div className="p-3">
-              <div className="flex flex-wrap items-start justify-between gap-3 mb-2">
-                <div className="flex-1 min-w-0">
-                  <p className="font-bold text-gray-900 truncate">
-                    #{o.id} — {o.productTitle} × {o.qty} = <span className="text-green-700">{o.total.toLocaleString("ar-DZ")} دج</span>
-                  </p>
-                  {(o.shipping ?? 0) > 0 && (
-                    <p className="text-[12px] text-gray-500 mt-0.5">شامل التوصيل {o.shipping?.toLocaleString("ar-DZ")} دج</p>
-                  )}
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                  <DeliveryBadge delivery={o.delivery} />
-                  <StatusBadge status={o.status} />
-                </div>
-              </div>
-
-              <div className="grid gap-1.5 sm:grid-cols-2 text-sm text-gray-600">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-gray-400">👤</span>
-                  <span className="font-medium text-gray-900">{o.fullName}</span>
-                  <span className="text-gray-400">—</span>
-                  <span className="flex items-center gap-1.5">
-                    <span dir="ltr" className="font-mono">{o.phone}</span>
-                    <button
-                      type="button"
-                      onClick={() => navigator.clipboard.writeText(o.phone)}
-                      className="text-gray-400 hover:text-gray-600 text-xs p-1.5 rounded transition"
-                      title="نسخ الرقم"
-                    >
-                      <Copy className="w-4 h-4" />
-                    </button>
-                    <a
-                      href={`https://wa.me/${o.phone.replace(/^0/, '213')}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-green-600 hover:text-green-700 text-xs p-1.5 rounded transition"
-                      title="التواصل عبر واتساب"
-                    >
-                      <MessageSquare className="w-4 h-4 text-green-600" />
-                    </a>
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-gray-400">📍</span>
-                  <span>{o.wilayaName} ({o.wilayaCode}) — {o.commune}</span>
-                </div>
-                {o.address && (
-                  <div className="sm:col-span-2 flex items-center gap-1.5 text-[12px]">
-                    <span className="text-gray-400">📌</span>
-                    <span className="truncate">{o.address}</span>
+        {filteredOrders.map((o) => {
+          const isSelected = selectedIds.has(o.id);
+          return (
+            <article
+              key={o.id}
+              className={`rounded-2xl border border-gray-200 bg-white shadow-sm hover:shadow-md transition overflow-hidden ${isSelected ? "ring-2 ring-blue-500 bg-blue-50" : ""}`}
+            >
+              <div className="p-3">
+                <div className="flex flex-wrap items-start justify-between gap-3 mb-2">
+                  <div className="flex items-center gap-3 flex-1 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      onChange={(e) => handleSelectOne(o.id, e.target.checked)}
+                      className="w-5 h-5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 focus:ring-2"
+                      aria-label={`تحديد الطلب رقم ${o.id}`}
+                    />
+                    <div className="flex-1 min-w-0">
+                      <p className="font-bold text-gray-900 truncate">
+                        #{o.id} — {o.productTitle} × {o.qty} = <span className="text-green-700">{o.total.toLocaleString("ar-DZ")} دج</span>
+                      </p>
+                      {(o.shipping ?? 0) > 0 && (
+                        <p className="text-[12px] text-gray-500 mt-0.5">شامل التوصيل {o.shipping?.toLocaleString("ar-DZ")} دج</p>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      <DeliveryBadge delivery={o.delivery} />
+                      <StatusBadge status={o.status} />
+                    </div>
                   </div>
-                )}
-                <div className="flex items-center gap-1.5 text-[12px] text-gray-400">
-                  <span>🕐</span>
-                  <span dir="ltr" className="font-mono">{formatDate(o.createdAt)}</span>
+                </div>
+
+                <div className="grid gap-1.5 sm:grid-cols-2 text-sm text-gray-600">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-gray-400">👤</span>
+                    <span className="font-medium text-gray-900">{o.fullName}</span>
+                    <span className="text-gray-400">—</span>
+                    <span className="flex items-center gap-1.5">
+                      <span dir="ltr" className="font-mono">{o.phone}</span>
+                      <button
+                        type="button"
+                        onClick={() => navigator.clipboard.writeText(o.phone)}
+                        className="text-gray-400 hover:text-gray-600 text-xs p-1.5 rounded transition"
+                        title="نسخ الرقم"
+                      >
+                        <Copy className="w-4 h-4" />
+                      </button>
+                      <a
+                        href={`https://wa.me/${o.phone.replace(/^0/, '213')}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-green-600 hover:text-green-700 text-xs p-1.5 rounded transition"
+                        title="التواصل عبر واتساب"
+                      >
+                        <MessageSquare className="w-4 h-4 text-green-600" />
+                      </a>
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-gray-400">📍</span>
+                    <span>{o.wilayaName} ({o.wilayaCode}) — {o.commune}</span>
+                  </div>
+                  {o.address && (
+                    <div className="sm:col-span-2 flex items-center gap-1.5 text-[12px]">
+                      <span className="text-gray-400">📌</span>
+                      <span className="truncate">{o.address}</span>
+                    </div>
+                  )}
+                  <div className="flex items-center gap-1.5 text-[12px] text-gray-400">
+                    <span>🕐</span>
+                    <span dir="ltr" className="font-mono">{formatDate(o.createdAt)}</span>
+                  </div>
                 </div>
               </div>
-            </div>
 
-            {/* Actions - clearly grouped with a distinct background */}
-            <div className="bg-gray-50 border-t border-gray-200 px-3 py-3 rounded-b-2xl">
-              <form action={setOrderStatus} className="flex flex-wrap items-center gap-2">
-                <input type="hidden" name="id" value={o.id} />
-                <select
-                  name="status"
-                  defaultValue={o.status || "new"}
-                  className="flex-1 min-w-[160px] rounded-lg border border-gray-200 px-2 py-1.5 text-sm focus:border-black focus:outline-none"
-                  aria-label="تغيير حالة الطلب"
-                >
-                  {Object.entries(STATUS_AR).map(([value, label]) => (
-                    <option key={value} value={value}>{label}</option>
-                  ))}
-                </select>
-                <button className="rounded-lg bg-black px-3 py-1.5 font-medium text-white text-sm hover:bg-gray-900 transition whitespace-nowrap">
-                  حفظ
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDeleteClick(o.id, `#${o.id} — ${o.productTitle}`)}
-                  className="rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-sm font-medium text-red-600 hover:bg-red-100 transition whitespace-nowrap"
-                >
-                  حذف
-                </button>
-              </form>
-            </div>
-          </article>
-        ))}
+              {/* Actions - clearly grouped with a distinct background */}
+              <div className="bg-gray-50 border-t border-gray-200 px-3 py-3 rounded-b-2xl">
+                <form action={setOrderStatus} className="flex flex-wrap items-center gap-2">
+                  <input type="hidden" name="id" value={o.id} />
+                  <select
+                    key={`${o.id}-${o.status}`}
+                    name="status"
+                    defaultValue={o.status || "new"}
+                    className="flex-1 min-w-[160px] rounded-lg border border-gray-200 px-2 py-1.5 text-sm focus:border-black focus:outline-none"
+                    aria-label="تغيير حالة الطلب"
+                  >
+                    {Object.entries(STATUS_AR).map(([value, label]) => (
+                      <option key={value} value={value}>{label}</option>
+                    ))}
+                  </select>
+                  <button className="rounded-lg bg-black px-3 py-1.5 font-medium text-white text-sm hover:bg-gray-900 transition whitespace-nowrap">
+                    حفظ
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteClick(o.id, `#${o.id} — ${o.productTitle}`)}
+                    className="rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-sm font-medium text-red-600 hover:bg-red-100 transition whitespace-nowrap"
+                  >
+                    حذف
+                  </button>
+                </form>
+              </div>
+            </article>
+          );
+        })}
         {filteredOrders.length === 0 && orders.length > 0 && (
           <p className="rounded-xl bg-gray-50 p-4 text-center text-gray-500">لا توجد طلبات بهذه الحالة.</p>
         )}

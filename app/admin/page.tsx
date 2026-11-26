@@ -175,13 +175,51 @@ export default async function AdminHome({
   const dateTo = to ? new Date(to) : defaultTo;
   dateTo.setHours(23, 59, 59, 999); // End of day
 
+  // Build date filter for product counts
+  const dateFilter = and(gte(orders.createdAt, dateFrom), lte(orders.createdAt, dateTo));
+  const productFilter = productId ? eq(orders.productId, productId) : undefined;
+  const combinedFilter = productFilter ? and(dateFilter, productFilter) : dateFilter;
+
   // Fetch data in parallel
-  const [allProducts, allProductsForDropdown, recentOrders, stats] = await Promise.all([
+  const [allProducts, allProductsForDropdown, recentOrders, stats, productCounts, dailyOrders] = await Promise.all([
     getHomeProducts(),
     getAllProductsForDropdown(),
     db.select().from(orders).orderBy(desc(orders.id)).limit(50),
     getDashboardStats(dateFrom, dateTo, productId),
+    db
+      .select({
+        productTitle: orders.productTitle,
+        count: count(),
+      })
+      .from(orders)
+      .where(combinedFilter)
+      .groupBy(orders.productTitle),
+    db
+      .select({
+        date: sql<string>`date(${orders.createdAt})`,
+        total: count(),
+        revenue: sql<number>`coalesce(sum(${orders.total}) filter (where ${orders.status} not in ('cancelled', 'draft')), 0)`,
+        delivered: sql<number>`count(*) filter (where ${orders.status} = 'delivered')`,
+        cancelled: sql<number>`count(*) filter (where ${orders.status} = 'cancelled')`,
+        new: sql<number>`count(*) filter (where ${orders.status} = 'new')`,
+      })
+      .from(orders)
+      .where(combinedFilter)
+      .groupBy(sql`date(${orders.createdAt})`)
+      .orderBy(sql`date(${orders.createdAt})`),
   ]);
+
+  const productCountsMap = Object.fromEntries(productCounts.map((p) => [p.productTitle, p.count]));
+
+  // Process daily orders for charts
+  const dailyOrdersData = dailyOrders.map((d) => ({
+    date: d.date,
+    total: Number(d.total),
+    revenue: Number(d.revenue),
+    delivered: Number(d.delivered),
+    cancelled: Number(d.cancelled),
+    new: Number(d.new),
+  }));
 
   const categories = getUniqueCategories(allProducts);
 
@@ -193,9 +231,7 @@ export default async function AdminHome({
 
   return (
     <AdminDashboardClient
-      initialFrom={from}
-      initialTo={to}
-      initialProductId={productId}
+      tab={tab}
       allProducts={allProducts}
       allProductsForDropdown={allProductsForDropdown}
       recentOrders={recentOrders}
@@ -206,6 +242,8 @@ export default async function AdminHome({
       pendingOrders={pendingOrders}
       inactiveProducts={inactiveProducts}
       STORE_NAME={STORE_NAME}
+      productCounts={productCountsMap}
+      dailyOrders={dailyOrdersData}
     />
   );
 }

@@ -36,7 +36,7 @@ export function PricingFields({
         ...(r.label.trim() ? { label: r.label.trim().slice(0, 40) } : {}),
         ...(r.perPiece ? { perPiece: true } : {}),
       }))
-      .filter((o) => o.qty >= 1 && o.qty <= 50 && o.price >= 100)
+      .filter((o) => o.qty >= 1 && o.qty <= 1000 && o.price >= 10)
   );
 
   return (
@@ -76,6 +76,17 @@ export function PricingFields({
           <legend className="text-sm font-bold text-gray-900">الباقات (حتى 10)</legend>
 
           <input type="hidden" name="offersJson" value={offersJson} />
+
+          {/* Validation warning for incomplete rows */}
+          {rows.some((r) => !r.qty || !r.price || Number(r.qty) < 1 || Number(r.price) < 10) && (
+            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-sm flex items-center gap-2">
+              <span className="text-xl">⚠️</span>
+              <div>
+                <p className="font-medium">بعض العروض ناقصة</p>
+                <p className="text-xs mt-0.5">كل عرض يجب أن يحتوي على كمية (1-1000) وسعر (10 دج على الأقل). الصفوف الفارغة لن تُحفظ.</p>
+              </div>
+            </div>
+          )}
 
           {basePriceHint && (
             <p className="text-xs text-gray-500">{basePriceHint}</p>
@@ -158,7 +169,7 @@ export function PricingFields({
           {rows.length < 10 && (
             <button
               type="button"
-              onClick={() => setRows((prev) => [...prev, { qty: "", price: "", label: "", perPiece: false }])}
+              onClick={() => setRows((prev) => [...prev, { qty: "1", price: "", label: "", perPiece: false }])}
               className="mt-2 rounded-xl border border-gray-200 px-4 py-2 text-sm font-medium hover:bg-gray-50 transition"
             >
               + إضافة عرض

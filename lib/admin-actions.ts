@@ -1,7 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import sharp from "sharp";
 import { readFile } from "fs/promises";
 import path from "path";
@@ -141,12 +141,12 @@ function parseOffers(v: FormDataEntryValue | null): ProductOffer[] {
     const a = JSON.parse(String(v ?? "[]"));
     if (!Array.isArray(a)) return [];
     const seen = new Set<number>();
-    return a
+    const parsed = a
       .map((it): ProductOffer | null => {
         const qty = Math.round(Number(it?.qty));
         const price = Math.round(Number(it?.price));
-        if (!Number.isFinite(qty) || qty < 1 || qty > 50) return null;
-        if (!Number.isFinite(price) || price < 100) return null;
+        if (!Number.isFinite(qty) || qty < 1 || qty > 1000) return null;
+        if (!Number.isFinite(price) || price < 10) return null; // Minimum price 10 DZD for flexibility
         if (seen.has(qty)) return null;
         seen.add(qty);
         const label = String(it?.label ?? "").trim().slice(0, 40);
@@ -155,7 +155,21 @@ function parseOffers(v: FormDataEntryValue | null): ProductOffer[] {
       })
       .filter((x): x is ProductOffer => x !== null)
       .sort((x, y) => x.qty - y.qty)
-      .slice(0, 5);
+      .slice(0, 10);
+
+    if (parsed.length === 0 && a.length > 0) {
+      // Provide more detailed error by checking what was rejected
+      const rejected = a.filter((it) => {
+        const qty = Math.round(Number(it?.qty));
+        const price = Math.round(Number(it?.price));
+        return !Number.isFinite(qty) || qty < 1 || qty > 1000 || !Number.isFinite(price) || price < 10;
+      });
+      if (rejected.length > 0) {
+        console.warn("Rejected offers:", rejected.map((r) => ({ qty: Number(r?.qty), price: Number(r?.price) })));
+      }
+    }
+
+    return parsed;
   } catch {
     return [];
   }
@@ -232,6 +246,16 @@ export async function setOrderStatus(formData: FormData) {
   const id = Number(formData.get("id") || 0);
   const status = String(formData.get("status") || "new");
   if (id) await db.update(orders).set({ status }).where(eq(orders.id, id));
+  redirect("/admin/orders");
+}
+
+export async function setBulkOrderStatus(formData: FormData) {
+  await guard();
+  const ids = formData.getAll("ids").map((v) => Number(v)).filter((n) => !isNaN(n));
+  const status = String(formData.get("status") || "new");
+  if (ids.length > 0) {
+    await db.update(orders).set({ status }).where(sql`${orders.id} IN (${sql.join(ids.map((id) => sql`${id}`), sql`, `)})`);
+  }
   redirect("/admin/orders");
 }
 

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/admin-guard";
 import { db } from "@/lib/db";
 import { orders, products } from "@/lib/schema";
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, and, gte, lte } from "drizzle-orm";
 import * as XLSX from "xlsx";
 
 export const runtime = "nodejs";
@@ -32,7 +32,10 @@ const TEMPLATE_HEADERS: string[] = [
 ];
 
 /**
- * GET → downloads all orders as an Excel file matching the daily_orders template format.
+ * GET → downloads orders as an Excel file matching the daily_orders template format.
+ * Accepts query parameters:
+ * - from: ISO date string (start of range, inclusive)
+ * - to: ISO date string (end of range, inclusive)
  * Template has 20 columns (A-T):
  * 0: reference commande
  * 1: nom et prenom du destinataire* : fullName
@@ -59,10 +62,32 @@ export async function GET(req: Request) {
   if (!(await requireAdmin(req)))
     return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
 
-  // Fetch all orders from database (newest first)
+  const url = new URL(req.url);
+  const fromParam = url.searchParams.get("from");
+  const toParam = url.searchParams.get("to");
+
+  // Build date filter if provided
+  let dateFilter;
+  if (fromParam || toParam) {
+    const conditions = [];
+    if (fromParam) {
+      const fromDate = new Date(fromParam);
+      fromDate.setHours(0, 0, 0, 0);
+      conditions.push(gte(orders.createdAt, fromDate));
+    }
+    if (toParam) {
+      const toDate = new Date(toParam);
+      toDate.setHours(23, 59, 59, 999);
+      conditions.push(lte(orders.createdAt, toDate));
+    }
+    dateFilter = conditions.length === 1 ? conditions[0] : and(...conditions);
+  }
+
+  // Fetch orders from database (newest first) with optional date filter
   const allOrders = await db
     .select()
     .from(orders)
+    .where(dateFilter)
     .orderBy(desc(orders.id));
 
   // Fetch all products to check fragile status
